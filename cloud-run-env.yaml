@@ -1,0 +1,60 @@
+# Cloud Run environment configuration
+# Copy this file and customize the values for your deployment
+
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: mcp-keycloak-server
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/execution-environment: gen2
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/memory: "1Gi"
+        run.googleapis.com/cpu: "1"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+      - image: gcr.io/YOUR_PROJECT_ID/mcp-keycloak-server:latest
+        ports:
+        - containerPort: 8080
+        env:
+        - name: CLOUD_RUN_SERVICE
+          value: "true"
+        - name: PORT
+          value: "8080"
+        - name: KEYCLOAK_URL
+          value: "https://keycloak.powernotes.com"
+        - name: KEYCLOAK_REALM
+          value: "john-test"
+        - name: JWT_ISSUER
+          value: "https://keycloak.powernotes.com/realms/john-test"
+        - name: JWT_AUDIENCE
+          value: "echo-mcp-server"
+        - name: MCP_SERVER_URL
+          value: "https://YOUR_CLOUD_RUN_URL"
+        - name: ALLOWED_ORIGIN
+          value: "https://your-frontend-domain.com"
+        - name: FRONTEND_URL
+          value: "https://your-frontend-domain.com"
+        resources:
+          limits:
+            cpu: "1"
+            memory: "1Gi"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10

@@ -26,21 +26,35 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 def load_config():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--env', type=str, default='keycloak_direct.env', help='Path to env file')
-    args, _ = parser.parse_known_args()
-    env_file = args.env
-    if os.path.exists(env_file):
-        load_dotenv(env_file)
-        print(f"[CONFIG] Loaded environment from {env_file}")
+    # In Cloud Run, prefer environment variables over .env files
+    # But still support .env files for local development
+    if not os.environ.get('CLOUD_RUN_SERVICE'):  # Only load .env file if not in Cloud Run
+        parser = argparse.ArgumentParser()
+        parser.add_argument('--env', type=str, default='keycloak_direct.env', help='Path to env file')
+        args, _ = parser.parse_known_args()
+        env_file = args.env
+        if os.path.exists(env_file):
+            load_dotenv(env_file)
+            print(f"[CONFIG] Loaded environment from {env_file}")
+        else:
+            print(f"[CONFIG] Env file {env_file} not found, using system environment.")
     else:
-        print(f"[CONFIG] Env file {env_file} not found, using system environment.")
-    # Print loaded config for debug
-    print("[CONFIG] KEYCLOAK_URL:", os.environ.get('KEYCLOAK_URL'))
-    print("[CONFIG] KEYCLOAK_REALM:", os.environ.get('KEYCLOAK_REALM'))
-    print("[CONFIG] MCP_SERVER_URL:", os.environ.get('MCP_SERVER_URL'))
-    print("[CONFIG] JWT_AUDIENCE:", os.environ.get('JWT_AUDIENCE'))
-    print("[CONFIG] JWT_ISSUER:", os.environ.get('JWT_ISSUER'))
+        print("[CONFIG] Running in Cloud Run, using environment variables")
+    
+    # Print loaded config for debug (but hide sensitive values in production)
+    is_production = os.environ.get('CLOUD_RUN_SERVICE') or os.environ.get('GAE_ENV')
+    if is_production:
+        print("[CONFIG] KEYCLOAK_URL:", os.environ.get('KEYCLOAK_URL', 'NOT_SET'))
+        print("[CONFIG] KEYCLOAK_REALM:", os.environ.get('KEYCLOAK_REALM', 'NOT_SET'))
+        print("[CONFIG] MCP_SERVER_URL:", os.environ.get('MCP_SERVER_URL', 'NOT_SET'))
+        print("[CONFIG] JWT_AUDIENCE:", "***" if os.environ.get('JWT_AUDIENCE') else 'NOT_SET')
+        print("[CONFIG] JWT_ISSUER:", "***" if os.environ.get('JWT_ISSUER') else 'NOT_SET')
+    else:
+        print("[CONFIG] KEYCLOAK_URL:", os.environ.get('KEYCLOAK_URL'))
+        print("[CONFIG] KEYCLOAK_REALM:", os.environ.get('KEYCLOAK_REALM'))
+        print("[CONFIG] MCP_SERVER_URL:", os.environ.get('MCP_SERVER_URL'))
+        print("[CONFIG] JWT_AUDIENCE:", os.environ.get('JWT_AUDIENCE'))
+        print("[CONFIG] JWT_ISSUER:", os.environ.get('JWT_ISSUER'))
 
 # Call load_config at the top of the file
 load_config()
@@ -78,7 +92,13 @@ class KeycloakMCPServer:
                 "http://127.0.0.1",
                 "http://localhost:9000",
                 "http://127.0.0.1:9000",
-                "http://localhost:6274"  # <-- Add your client origin here!
+                "http://localhost:6274",  # <-- Add your client origin here!
+                # Add Cloud Run origins - these will be set via environment variables
+                os.environ.get('ALLOWED_ORIGIN', ''),
+                os.environ.get('FRONTEND_URL', ''),
+                # Allow HTTPS origins for production
+                "https://*.run.app",  # Google Cloud Run domains
+                "https://*.googleapis.com"  # Google APIs
             ],
             allow_credentials=True,
             allow_methods=["*"],
@@ -181,12 +201,40 @@ class KeycloakMCPServer:
                 response = await call_next(request)
                 return response
             
-            # Validate the origin - allow localhost and 127.0.0.1 on any port
-            if not origin.startswith("http://localhost") and not origin.startswith("http://127.0.0.1"):
+            # Validate the origin - allow localhost, 127.0.0.1, and production domains
+            allowed_patterns = [
+                "http://localhost",
+                "http://127.0.0.1",
+                "https://",  # Allow all HTTPS in production
+            ]
+            
+            # In production (Cloud Run), be more permissive with HTTPS origins
+            is_production = os.environ.get('CLOUD_RUN_SERVICE') or os.environ.get('GAE_ENV')
+            
+            if is_production:
+                # In production, allow HTTPS origins and configured origins
+                allowed_origins = [
+                    os.environ.get('ALLOWED_ORIGIN', ''),
+                    os.environ.get('FRONTEND_URL', ''),
+                ]
+                
+                is_allowed = (
+                    origin.startswith("https://") or 
+                    origin in allowed_origins or
+                    any(origin.startswith(pattern) for pattern in allowed_patterns)
+                )
+            else:
+                # In development, only allow localhost
+                is_allowed = (
+                    origin.startswith("http://localhost") or 
+                    origin.startswith("http://127.0.0.1")
+                )
+            
+            if not is_allowed:
                 logger.warning(f"❌ Origin '{origin}' rejected")
                 return JSONResponse(
                     status_code=403,
-                    content={"detail": f"Origin '{origin}' is not allowed. Only localhost and 127.0.0.1 are permitted."}
+                    content={"detail": f"Origin '{origin}' is not allowed."}
                 )
             
             logger.info(f"✅ Origin '{origin}' accepted")
@@ -624,7 +672,10 @@ class KeycloakMCPServer:
             ])
 
     def main(self):
-        uvicorn.run(self.app, host="0.0.0.0", port=9000)
+        # Cloud Run provides PORT environment variable
+        port = int(os.environ.get("PORT", 9000))
+        # Always bind to 0.0.0.0 for Cloud Run
+        uvicorn.run(self.app, host="0.0.0.0", port=port)
 
 def main():
     server = KeycloakMCPServer()

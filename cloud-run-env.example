@@ -1,0 +1,24 @@
+# Cloud Run Environment Variables Template
+# Copy this file to cloud-run-env.env and customize the values
+
+# Cloud Run specific
+CLOUD_RUN_SERVICE=true
+PORT=8080
+
+# Keycloak Configuration
+KEYCLOAK_URL=https://keycloak.powernotes.com
+KEYCLOAK_REALM=john-test
+JWT_ISSUER=https://keycloak.powernotes.com/realms/john-test
+JWT_AUDIENCE=echo-mcp-server
+
+# Server Configuration
+MCP_SERVER_URL=https://your-cloud-run-service-url.run.app
+
+# CORS Configuration
+ALLOWED_ORIGIN=https://your-frontend-domain.com
+FRONTEND_URL=https://your-frontend-domain.com
+
+# Optional: Additional security settings
+# CORS_ALLOWED_ORIGINS=https://domain1.com,https://domain2.com
+# LOG_LEVEL=INFO
+# MAX_REQUEST_SIZE=1048576

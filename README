@@ -1,1 +1,19 @@
+# MCP Keycloak Server
+
+## Local Development
 source ./env/bin/activate
+python server.py
+
+## Cloud Run Deployment
+See README-CloudRun.md for detailed deployment instructions.
+
+Quick deploy:
+1. Configure deploy.sh with your settings
+2. Run: ./deploy.sh
+
+## Files
+- server.py: Main application
+- Dockerfile: Container configuration
+- deploy.sh: Cloud Run deployment script
+- cloudbuild.yaml: Google Cloud Build configuration
+- README-CloudRun.md: Detailed deployment guide
